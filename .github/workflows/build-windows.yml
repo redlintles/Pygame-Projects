@@ -1,0 +1,44 @@
+# Gera os executáveis do Windows (cx_Freeze) do Breakout e do Pong.
+# Os executáveis ficam disponíveis como "artifacts" na página da execução.
+name: Build Windows
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'Código Original/Breakout.script/**'
+      - 'Código Original/Pong.script/**'
+      - '.github/workflows/build-windows.yml'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        jogo: [Breakout, Pong]
+    defaults:
+      run:
+        working-directory: Código Original/${{ matrix.jogo }}.script
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Instalar dependências
+        run: pip install pygame "cx_Freeze>=7"
+
+      - name: Gerar executável
+        run: python setup.py build
+
+      - name: Copiar para a pasta de saída
+        shell: bash
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/saida"
+          cp -r build/exe.*/. "$GITHUB_WORKSPACE/saida/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.jogo }}-windows
+          path: saida

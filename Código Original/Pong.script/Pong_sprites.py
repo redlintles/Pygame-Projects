@@ -1,13 +1,19 @@
 import pygame
 from pygame.locals import *
+import sys
 from sys import exit
 import os
 from random import choice
 
-if '.script' not in os.getcwd():
-    os.chdir('Pong.script')
+# Os arquivos do jogo (imagens, sons, configurações) ficam na mesma pasta deste
+# script, ou na pasta do .exe quando o jogo é compilado com o cx_Freeze.
+# Mudar o diretório de trabalho para lá permite abrir o jogo de qualquer lugar.
+if getattr(sys,'frozen',False):
+    os.chdir(os.path.dirname(sys.executable))
+else:
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
-ss=pygame.image.load('./Imagens/Sprites_pong.png')
+ss=pygame.image.load('./Imagens/Sprites_Pong.png')
 
 class Ball(pygame.sprite.Sprite):
     def __init__(self,pos):
@@ -20,6 +26,27 @@ class Ball(pygame.sprite.Sprite):
         self.rect=self.image.get_rect()
         self.rect.center=pos
         self.mask=pygame.mask.from_surface(self.image)
+
+        # Posição e velocidade em ponto flutuante (pixels por segundo).
+        # O rect só guarda inteiros, então a posição real fica aqui
+        # e o rect é sincronizado a partir dela.
+        self.pos=pygame.math.Vector2(pos)
+        self.raio=self.rect.width/2  # a bola é tratada como um círculo nas colisões
+        self.vel=pygame.math.Vector2(0,0)
+
+    def sync_rect(self):
+        '''
+        Copia a posição em ponto flutuante para o rect da sprite
+        '''
+
+        self.rect.center=(round(self.pos.x),round(self.pos.y))
+
+    def sync_pos(self):
+        '''
+        Copia a posição do rect para a posição em ponto flutuante (usado após corrigir uma colisão)
+        '''
+
+        self.pos.update(self.rect.center)
 
 class Player(pygame.sprite.Sprite):
     def __init__(self,pos):

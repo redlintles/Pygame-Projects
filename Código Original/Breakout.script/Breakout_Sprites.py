@@ -4,17 +4,20 @@ from sys import exit
 from random import choice as c,shuffle as s
 
 import os
+import sys
 
 pygame.init()
 
-try:
-    ss=pygame.image.load(os.getcwd()+'\Imagens\Breakout.png')
+# Os arquivos do jogo (imagens, sons, configurações) ficam na mesma pasta deste
+# script, ou na pasta do .exe quando o jogo é compilado com o cx_Freeze.
+# Mudar o diretório de trabalho para lá permite abrir o jogo de qualquer lugar.
+if getattr(sys,'frozen',False):
+    os.chdir(os.path.dirname(sys.executable))
+else:
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
-except:
-    ss=pygame.image.load(os.getcwd()+'\Breakout.script\Imagens\Breakout.png')
-
-
-
+# os.path.join monta o caminho com a barra certa em qualquer sistema (Windows, Linux, macOS)
+ss=pygame.image.load(os.path.join('Imagens','Breakout.png'))
 
 class Rectangle(pygame.sprite.Sprite):
     def __init__(self,pos : tuple ,cor : int):
@@ -42,9 +45,29 @@ class Ball(pygame.sprite.Sprite):
     def __init__(self,pos : tuple):
         pygame.sprite.Sprite.__init__(self)
         self.image=ss.subsurface((32*9,0),(32,32))
-        self.radius=17
         self.rect=self.image.get_rect()
         self.rect.center=pos
+
+        # Posição e velocidade em ponto flutuante (pixels por segundo).
+        # O rect só guarda inteiros, então a posição real fica aqui
+        # e o rect é sincronizado a partir dela.
+        self.pos=pygame.math.Vector2(pos)
+        self.raio=self.rect.width/2  # a bola é tratada como um círculo nas colisões
+        self.vel=pygame.math.Vector2(0,0)
+
+    def sync_rect(self):
+        '''
+        Copia a posição em ponto flutuante para o rect da sprite
+        '''
+
+        self.rect.center=(round(self.pos.x),round(self.pos.y))
+
+    def sync_pos(self):
+        '''
+        Copia a posição do rect para a posição em ponto flutuante (usado após corrigir uma colisão)
+        '''
+
+        self.pos.update(self.rect.center)
 
 if __name__=='__main__':
     tela=pygame.display.set_mode((640,480))

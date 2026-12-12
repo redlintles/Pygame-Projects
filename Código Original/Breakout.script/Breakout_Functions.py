@@ -4,44 +4,48 @@ from sys import exit
 from Breakout_Sprites import *
 from random import choice as c
 import os
+import math
+import random
 from Gamelib import Sound_group
 import pickle
-from itertools import repeat as r
 
 pygame.init()
 pygame.mixer.init()
 
-if '.script' not in os.getcwd():
-    os.chdir('Breakout.script')
-
 fonte=pygame.font.SysFont('arial',27,True,True)
-
-dirp=os.getcwd()
 
 Som=pygame.mixer.Sound
 
+# --- Constantes de física ---------------------------------------------------
+# Todas as velocidades estão em pixels por SEGUNDO e são multiplicadas pelo
+# tempo do quadro (dt). Assim o jogo roda na mesma velocidade em qualquer
+# máquina, independente de quantos quadros por segundo ela consegue desenhar.
+
+FPS=60
+LARGURA,ALTURA=640,480
+
+LINHAS,COLUNAS=7,9
+TOTAL_BLOCOS=LINHAS*COLUNAS
+
+VEL_INICIAL=280         # velocidade da bola no começo da partida
+AUMENTO_BASE=20         # quanto a bola acelera a cada fileira (9 blocos) destruída, multiplicado pela dificuldade
+ANGULO_MAXIMO=60        # ângulo máximo (graus, a partir da vertical) ao rebater na ponta da raquete
+ANGULO_SAQUE=30         # ângulo máximo (graus) do lançamento inicial
+PASSO_MAXIMO=4          # a bola nunca anda mais que isso por sub-passo (evita atravessar blocos)
+
 with open('./Config.pck','rb') as arq:
     vol=pickle.load(arq)
-    if vol<0.1:
-        mute=True
-    else:
-        mute=False
+    mute=vol<0.1
+
+    # A dificuldade (1, 2 ou 3) controla o quanto a bola acelera.
+    # Se o arquivo não tiver a dificuldade salva, usa a mais fácil.
     try:
-        dif=pickle.load(arq)
-
-        if dif==1:
-            difficult={'va':list(r(c([2,-2]),2)),'aumento':1}
-        
-        elif dif==2:
-            difficult={'va':list(r(c([2,-2]),2)),'aumento':2}
-
-        elif dif==3:
-            difficult={'va':list(r(c([2,-2]),2)),'aumento':3}
-
-        del dif
-
+        dificuldade=pickle.load(arq)
     except EOFError:
-        print('a')
+        dificuldade=1
+
+    if dificuldade not in (1,2,3):
+        dificuldade=1
 
 Sons=Sound_group(vol,
     Colpar=Som('./Sons/ColPar.wav'),
@@ -54,90 +58,237 @@ def ch_mute():
     mute=not(mute)
     return mute
 
-def colisão(nexty,pontos,va,ball,*gps):
+def tocar(nome):
+    '''
+    Toca um som caso o jogo não esteja mutado
+    '''
 
-    global Sons,mute,difficult
+    if not mute:
+        Sons.sounds[nome].play()
 
-    col_br=pygame.sprite.spritecollide(ball,gps[0],False,pygame.sprite.collide_circle)
-    col_bp=pygame.sprite.spritecollide(ball,gps[1],False,pygame.sprite.collide_rect)
+def texto_centralizado(tela,texto,y):
+    '''
+    Desenha um texto centralizado na horizontal, com o centro na altura y
+    '''
 
-    if col_br:
-        pontos+=len(col_br)
-        Sons.sounds['Colrect'].play() if not(mute) else None
-        col_br[0].kill()
-        va[1]*=-1
-        if len(gps[0])==nexty:
-            for i in va:
-                if i<0:
-                    i-=difficult['aumento']
-                    nexty-=9
+    superficie=fonte.render(texto,True,(255,255,255))
+    tela.blit(superficie,superficie.get_rect(center=(LARGURA//2,y)))
 
-                elif i>0:
-                    i+=difficult['aumento']
-                    nexty-=9
+def velocidade_alvo(blocos_restantes):
+    '''
+    Calcula a velocidade da bola de acordo com quantas fileiras (de 9 blocos) já foram destruídas
+    '''
 
-    elif col_bp and ball.rect.bottom<480:
+    nivel=(TOTAL_BLOCOS-blocos_restantes)//COLUNAS
+    return VEL_INICIAL+nivel*AUMENTO_BASE*dificuldade
 
-        va[1]*=-1
-        Sons.sounds['Colplayer'].play() if not(mute) else None
+def lancar(ball):
+    '''
+    Lança a bola para baixo, em direção ao jogador, com um ângulo aleatório
+    '''
 
-        for i in range(3):        
-            ball.rect.center=(ball.rect.center[0]+va[0],ball.rect.center[1]+va[1])
+    angulo=math.radians(random.uniform(-ANGULO_SAQUE,ANGULO_SAQUE))
+    ball.vel.update(VEL_INICIAL*math.sin(angulo),VEL_INICIAL*math.cos(angulo))
 
-    return nexty,pontos,va
+def ponto_mais_proximo(rect,ponto):
+    '''
+    Retorna o ponto do retângulo mais próximo do ponto dado
+    '''
+
+    return pygame.math.Vector2(max(rect.left,min(rect.right,ponto.x)),
+                               max(rect.top,min(rect.bottom,ponto.y)))
+
+def toca(ball,rect):
+    '''
+    Colisão entre a bola (um círculo) e um retângulo.
+    Usar um círculo em vez do quadrado da sprite deixa as batidas nas quinas
+    corretas: a bola só rebate quando a parte redonda encosta na raquete.
+    '''
+
+    return ball.pos.distance_squared_to(ponto_mais_proximo(rect,ball.pos))<ball.raio**2
+
+def colidir_raquete(ball,player):
+    '''
+    Trata a colisão da bola com a raquete e retorna True se houve colisão.
+
+    - Bola acima da raquete (em cima ou na quina): sobe de volta. O ângulo
+      depende só de onde a bola bateu: no centro ela sobe reta, e quanto mais
+      perto da ponta, mais inclinada ela sai (até ANGULO_MAXIMO).
+    - Bola na lateral da raquete: é rebatida para o lado e continua caindo.
+
+    Em todos os casos a bola é colocada encostada na raquete, do lado de fora,
+    para nunca ficar presa dentro dela.
+    '''
+
+    if not toca(ball,player.rect):
+        return False
+
+    if ball.pos.y<=player.rect.top:
+        # Bateu em cima (ou na quina de cima)
+        if ball.vel.y<0:
+            return False  # já está subindo
+
+        alcance=player.rect.width/2+ball.raio
+        deslocamento=(ball.pos.x-player.rect.centerx)/alcance
+        deslocamento=max(-1,min(1,deslocamento))
+
+        angulo=math.radians(deslocamento*ANGULO_MAXIMO)
+        velocidade=ball.vel.length()
+        ball.vel.update(velocidade*math.sin(angulo),-velocidade*math.cos(angulo))
+        ball.pos.y=player.rect.top-ball.raio
+
+    elif ball.pos.x<player.rect.centerx:
+        # Bateu na lateral esquerda
+        ball.pos.x=player.rect.left-ball.raio
+        ball.vel.x=-abs(ball.vel.x)
+
+    else:
+        # Bateu na lateral direita
+        ball.pos.x=player.rect.right+ball.raio
+        ball.vel.x=abs(ball.vel.x)
+
+    ball.sync_rect()
+    return True
+
+def colidir_blocos(ball,gp_rect,eixo):
+    '''
+    Verifica se a bola bateu em algum bloco no eixo que acabou de se mover ('x' ou 'y').
+    Destrói os blocos atingidos, empurra a bola para fora deles, inverte a direção
+    naquele eixo e retorna quantos blocos foram destruídos.
+    '''
+
+    atingidos=pygame.sprite.spritecollide(ball,gp_rect,True)
+
+    if not atingidos:
+        return 0
+
+    if eixo=='x':
+        if ball.vel.x>0:
+            ball.rect.right=min(b.rect.left for b in atingidos)
+        else:
+            ball.rect.left=max(b.rect.right for b in atingidos)
+        ball.vel.x*=-1
+
+    else:
+        if ball.vel.y>0:
+            ball.rect.bottom=min(b.rect.top for b in atingidos)
+        else:
+            ball.rect.top=max(b.rect.bottom for b in atingidos)
+        ball.vel.y*=-1
+
+    ball.sync_pos()
+    tocar('Colrect')
+
+    return len(atingidos)
+
+def colidir_paredes(ball):
+    '''
+    Rebate a bola nas paredes da esquerda, da direita e de cima.
+    A direção é definida (e não apenas invertida) para a bola nunca ficar presa na parede.
+    '''
+
+    bateu=False
+
+    if ball.rect.left<0:
+        ball.rect.left=0
+        ball.vel.x=abs(ball.vel.x)
+        bateu=True
+
+    elif ball.rect.right>LARGURA:
+        ball.rect.right=LARGURA
+        ball.vel.x=-abs(ball.vel.x)
+        bateu=True
+
+    if ball.rect.top<0:
+        ball.rect.top=0
+        ball.vel.y=abs(ball.vel.y)
+        bateu=True
+
+    if bateu:
+        ball.sync_pos()
+        tocar('Colpar')
+
+def mover_bola(ball,player,gp_rect,pontos,dt):
+    '''
+    Move a bola e trata todas as colisões. Retorna a pontuação atualizada.
+
+    O movimento é dividido em pequenos sub-passos para a bola nunca atravessar
+    um bloco, e cada eixo é resolvido separadamente: assim, uma batida na
+    lateral de um bloco inverte o movimento horizontal, e uma batida em cima
+    ou embaixo inverte o vertical.
+    '''
+
+    distancia=ball.vel.length()*dt
+    passos=max(1,math.ceil(distancia/PASSO_MAXIMO))
+
+    for _ in range(passos):
+        passo=ball.vel*dt/passos
+        quebrados=0
+
+        ball.pos.x+=passo.x
+        ball.sync_rect()
+        quebrados+=colidir_blocos(ball,gp_rect,'x')
+
+        ball.pos.y+=passo.y
+        ball.sync_rect()
+        quebrados+=colidir_blocos(ball,gp_rect,'y')
+
+        colidir_paredes(ball)
+
+        if colidir_raquete(ball,player):
+            tocar('Colplayer')
+
+        if quebrados:
+            pontos+=quebrados
+            # A cada fileira destruída a bola fica mais rápida
+            ball.vel.scale_to_length(max(ball.vel.length(),velocidade_alvo(len(gp_rect))))
+
+    return pontos
+
+def bola_perdida(ball):
+    '''
+    Retorna True se a bola caiu pela parte de baixo da tela
+    '''
+
+    return ball.rect.top>ALTURA
 
 def criarect(gp_rect):
     lcores=[x for x in range(8)]
-    for i in range(7):
+    for i in range(LINHAS):
         cor=c(lcores)
         lcores.remove(cor)
 
-        for j in range(9):
+        for j in range(COLUNAS):
             gp_rect.add(Rectangle((71*j,30*i),cor))
 
 def define(x):
-
-    global difficult
+    '''
+    Cria os blocos, a bola e a raquete. Se x for verdadeiro, mantém a pontuação (nova fase)
+    '''
 
     gp_rect=pygame.sprite.Group()
     criarect(gp_rect)
     ball=Ball((320,300))
+    lancar(ball)
     player=Player((320,450))
     gp_ball=pygame.sprite.Group() ; gp_ball.add(ball)
     gp_player=pygame.sprite.Group() ; gp_player.add(player)
-    va=difficult['va']
-    nexty=54
-    if x:        
-        return gp_rect,ball,player,gp_ball,gp_player,va,nexty
-    
-    pontos=0   
-    return gp_rect,ball,player,gp_ball,gp_player,va,nexty,pontos
+
+    if x:
+        return gp_rect,ball,player,gp_ball,gp_player
+
+    pontos=0
+    return gp_rect,ball,player,gp_ball,gp_player,pontos
 
 
 def move_player(player):
-    #49,592
+    '''
+    A raquete segue o mouse, mas sem sair da tela
+    '''
+
+    metade=player.rect.width//2
     pm=pygame.mouse.get_pos()[0]
-    if pm>=48 and pm <=592:
-        player.rect.center=(pm,450)
-
-def move_ball(ball,va):
-
-    global Sons,mute
-
-    if ball.rect.left<=0 or ball.rect.right>=640:
-        va[0]*=-1
-        Sons.sounds['Colpar'].play() if not(mute) else None
-        for i in range(3):        
-            ball.rect.center=(ball.rect.center[0]+va[0],ball.rect.center[1]+va[1])
-        
-    if ball.rect.top<=0:
-        va[1]*=-1
-        Sons.sounds['Colpar'].play() if not(mute) else None
-        for i in range(3):        
-            ball.rect.center=(ball.rect.center[0]+va[0],ball.rect.center[1]+va[1])
-    
-    
-    ball.rect.center=(ball.rect.center[0]+va[0],ball.rect.center[1]+va[1])
+    player.rect.centerx=max(metade,min(LARGURA-metade,pm))
 
 def delete(*gps):
     for gp in gps:
