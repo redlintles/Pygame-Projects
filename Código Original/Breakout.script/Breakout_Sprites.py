@@ -40,6 +40,7 @@ class Player(pygame.sprite.Sprite):
         self.image=pygame.transform.scale(ss.subsurface((32*8,21),(32,11)),(32*3,11*3))
         self.rect=self.image.get_rect()
         self.rect.center=pos
+        self.vel_x=0  # velocidade horizontal atual (pixels por segundo)
 
 class Ball(pygame.sprite.Sprite):
     def __init__(self,pos : tuple):

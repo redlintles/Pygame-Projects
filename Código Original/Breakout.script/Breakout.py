@@ -86,7 +86,7 @@ while True:
                 clock.tick()
                 break
         
-    move_player(player)
+    move_player(player,ball,dt)
     pontos=mover_bola(ball,player,gp_rect,pontos,dt)
 
     groupCall(('draw',tela),gp_rect,gp_player,gp_ball)
