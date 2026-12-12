@@ -1,0 +1,38 @@
+# Workflow temporário: compila Breakout e Pong e grava os executáveis nas
+# pastas "1- Breakout" e "2- Pong" desta branch. Será removido logo depois.
+name: Atualizar executáveis (temporário)
+
+on:
+  push:
+    branches: [claude/project-thread-qzu28y]
+    paths: ['.github/workflows/temp-atualizar-exe.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  atualizar:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pygame "cx_Freeze>=7"
+      - name: Compilar e substituir
+        shell: bash
+        run: |
+          set -e
+          for par in "Breakout:1- Breakout" "Pong:2- Pong"; do
+            jogo="${par%%:*}"; pasta="${par#*:}"
+            (cd "Código Original/$jogo.script" && python setup.py build)
+            git rm -r -q "$pasta"
+            rm -rf "$pasta"; mkdir -p "$pasta"
+            cp -r "Código Original/$jogo.script"/build/exe.*/. "$pasta/"
+            rm -rf "Código Original/$jogo.script/build"
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898732+github-actions[bot]@users.noreply.github.com"
+          git add -A "1- Breakout" "2- Pong"
+          git commit -m "Atualiza os executáveis do Breakout e do Pong com o código corrigido"
+          git push
