@@ -4,18 +4,20 @@ from sys import exit
 from random import choice as c,shuffle as s
 
 import os
+import sys
 
 pygame.init()
 
+# Os arquivos do jogo (imagens, sons, configurações) ficam na mesma pasta deste
+# script, ou na pasta do .exe quando o jogo é compilado com o cx_Freeze.
+# Mudar o diretório de trabalho para lá permite abrir o jogo de qualquer lugar.
+if getattr(sys,'frozen',False):
+    os.chdir(os.path.dirname(sys.executable))
+else:
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+
 # os.path.join monta o caminho com a barra certa em qualquer sistema (Windows, Linux, macOS)
-try:
-    ss=pygame.image.load(os.path.join(os.getcwd(),'Imagens','Breakout.png'))
-
-except (FileNotFoundError,pygame.error):
-    ss=pygame.image.load(os.path.join(os.getcwd(),'Breakout.script','Imagens','Breakout.png'))
-
-
-
+ss=pygame.image.load(os.path.join('Imagens','Breakout.png'))
 
 class Rectangle(pygame.sprite.Sprite):
     def __init__(self,pos : tuple ,cor : int):

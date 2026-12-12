@@ -1,11 +1,17 @@
 import pygame
 from pygame.locals import *
+import sys
 from sys import exit
 import os
 from random import choice
 
-if '.script' not in os.getcwd():
-    os.chdir('Pong.script')
+# Os arquivos do jogo (imagens, sons, configurações) ficam na mesma pasta deste
+# script, ou na pasta do .exe quando o jogo é compilado com o cx_Freeze.
+# Mudar o diretório de trabalho para lá permite abrir o jogo de qualquer lugar.
+if getattr(sys,'frozen',False):
+    os.chdir(os.path.dirname(sys.executable))
+else:
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
 ss=pygame.image.load('./Imagens/Sprites_Pong.png')
 

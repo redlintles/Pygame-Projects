@@ -12,9 +12,6 @@ import pickle
 pygame.init()
 pygame.mixer.init()
 
-if '.script' not in os.getcwd():
-    os.chdir('Breakout.script')
-
 fonte=pygame.font.SysFont('arial',27,True,True)
 
 Som=pygame.mixer.Sound
