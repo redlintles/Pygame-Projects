@@ -55,11 +55,10 @@ while True:
                 clock.tick()
                 break
 
-            if pontos[0]==10:
-                tela.blit(fonte1.render('Player 1 Ganhou!,Aperte Espaço Para Um Novo Jogo!',True,(255,255,255)),(60,240))
-
-            elif pontos[1]==10:
-                tela.blit(fonte1.render('Player 2 Ganhou!,Aperte Espaço Para Um Novo Jogo!',True,(255,255,255)),(60,240))
+            vencedor=1 if pontos[0]==10 else 2
+            tela.fill((0,0,0))
+            texto_centralizado(tela,fonte,'Player %i Ganhou!'%vencedor,210)
+            texto_centralizado(tela,fonte1,'Aperte Espaço Para Um Novo Jogo!',270)
 
             pygame.display.flip()
             clock.tick(FPS)

@@ -66,6 +66,14 @@ def tocar(nome):
     if not mute:
         Sons.sounds[nome].play()
 
+def texto_centralizado(tela,texto,y):
+    '''
+    Desenha um texto centralizado na horizontal, com o centro na altura y
+    '''
+
+    superficie=fonte.render(texto,True,(255,255,255))
+    tela.blit(superficie,superficie.get_rect(center=(LARGURA//2,y)))
+
 def velocidade_alvo(blocos_restantes):
     '''
     Calcula a velocidade da bola de acordo com quantas fileiras (de 9 blocos) já foram destruídas
@@ -82,24 +90,65 @@ def lancar(ball):
     angulo=math.radians(random.uniform(-ANGULO_SAQUE,ANGULO_SAQUE))
     ball.vel.update(VEL_INICIAL*math.sin(angulo),VEL_INICIAL*math.cos(angulo))
 
-def rebater_raquete(ball,player):
+def ponto_mais_proximo(rect,ponto):
     '''
-    Rebate a bola na raquete.
-    O ângulo de saída depende de onde a bola bateu: no centro ela sobe reta,
-    nas pontas ela sai inclinada para o lado. Isso dá controle ao jogador.
+    Retorna o ponto do retângulo mais próximo do ponto dado
     '''
 
-    alcance=(player.rect.width+ball.rect.width)/2
-    deslocamento=(ball.pos.x-player.rect.centerx)/alcance
-    deslocamento=max(-1,min(1,deslocamento))
+    return pygame.math.Vector2(max(rect.left,min(rect.right,ponto.x)),
+                               max(rect.top,min(rect.bottom,ponto.y)))
 
-    angulo=math.radians(deslocamento*ANGULO_MAXIMO)
-    velocidade=ball.vel.length()
-    ball.vel.update(velocidade*math.sin(angulo),-velocidade*math.cos(angulo))
+def toca(ball,rect):
+    '''
+    Colisão entre a bola (um círculo) e um retângulo.
+    Usar um círculo em vez do quadrado da sprite deixa as batidas nas quinas
+    corretas: a bola só rebate quando a parte redonda encosta na raquete.
+    '''
 
-    # Tira a bola de dentro da raquete para ela não "grudar"
-    ball.rect.bottom=player.rect.top
-    ball.sync_pos()
+    return ball.pos.distance_squared_to(ponto_mais_proximo(rect,ball.pos))<ball.raio**2
+
+def colidir_raquete(ball,player):
+    '''
+    Trata a colisão da bola com a raquete e retorna True se houve colisão.
+
+    - Bola acima da raquete (em cima ou na quina): sobe de volta. O ângulo
+      depende só de onde a bola bateu: no centro ela sobe reta, e quanto mais
+      perto da ponta, mais inclinada ela sai (até ANGULO_MAXIMO).
+    - Bola na lateral da raquete: é rebatida para o lado e continua caindo.
+
+    Em todos os casos a bola é colocada encostada na raquete, do lado de fora,
+    para nunca ficar presa dentro dela.
+    '''
+
+    if not toca(ball,player.rect):
+        return False
+
+    if ball.pos.y<=player.rect.top:
+        # Bateu em cima (ou na quina de cima)
+        if ball.vel.y<0:
+            return False  # já está subindo
+
+        alcance=player.rect.width/2+ball.raio
+        deslocamento=(ball.pos.x-player.rect.centerx)/alcance
+        deslocamento=max(-1,min(1,deslocamento))
+
+        angulo=math.radians(deslocamento*ANGULO_MAXIMO)
+        velocidade=ball.vel.length()
+        ball.vel.update(velocidade*math.sin(angulo),-velocidade*math.cos(angulo))
+        ball.pos.y=player.rect.top-ball.raio
+
+    elif ball.pos.x<player.rect.centerx:
+        # Bateu na lateral esquerda
+        ball.pos.x=player.rect.left-ball.raio
+        ball.vel.x=-abs(ball.vel.x)
+
+    else:
+        # Bateu na lateral direita
+        ball.pos.x=player.rect.right+ball.raio
+        ball.vel.x=abs(ball.vel.x)
+
+    ball.sync_rect()
+    return True
 
 def colidir_blocos(ball,gp_rect,eixo):
     '''
@@ -186,10 +235,7 @@ def mover_bola(ball,player,gp_rect,pontos,dt):
 
         colidir_paredes(ball)
 
-        # Raquete: só rebate se a bola estiver descendo e ainda estiver acima
-        # do meio da raquete. Se passou disso, o jogador perdeu a bola.
-        if ball.rect.colliderect(player.rect) and ball.vel.y>0 and ball.rect.centery<player.rect.centery:
-            rebater_raquete(ball,player)
+        if colidir_raquete(ball,player):
             tocar('Colplayer')
 
         if quebrados:

@@ -31,6 +31,7 @@ class Ball(pygame.sprite.Sprite):
         # O rect só guarda inteiros, então a posição real fica aqui
         # e o rect é sincronizado a partir dela.
         self.pos=pygame.math.Vector2(pos)
+        self.raio=self.rect.width/2  # a bola é tratada como um círculo nas colisões
         self.vel=pygame.math.Vector2(0,0)
 
     def sync_rect(self):

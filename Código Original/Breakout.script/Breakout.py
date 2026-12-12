@@ -51,7 +51,10 @@ while True:
                 if event.type==QUIT:
                     pygame.quit()
                     exit()
-            tela.blit(fonte.render('Você Perdeu!,Aperte Espaço para jogar de novo',False,(255,255,255)),(4,240)) 
+            tela.fill((0,0,0))
+            texto_centralizado(tela,'Você Perdeu!',215)
+            texto_centralizado(tela,'Aperte Espaço para jogar de novo',260)
+            texto_centralizado(tela,'Pontos: %i'%pontos,305)
             pygame.display.flip() 
             clock.tick(FPS)
 
@@ -71,7 +74,10 @@ while True:
                     pygame.quit()
                     exit()
         
-            tela.blit(fonte.render('Você Ganhou!,Aperte Espaço para jogar de novo',False,(255,255,255)),(4,240)) 
+            tela.fill((0,0,0))
+            texto_centralizado(tela,'Você Ganhou!',215)
+            texto_centralizado(tela,'Aperte Espaço para jogar de novo',260)
+            texto_centralizado(tela,'Pontos: %i'%pontos,305)
             pygame.display.flip() 
             clock.tick(FPS)
 

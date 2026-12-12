@@ -59,6 +59,14 @@ def tocar(nome):
     if not mute:
         Sons.sounds[nome].play()
 
+def texto_centralizado(tela,fonte,texto,y):
+    '''
+    Desenha um texto centralizado na horizontal, com o centro na altura y
+    '''
+
+    superficie=fonte.render(texto,True,(255,255,255))
+    tela.blit(superficie,superficie.get_rect(center=(LARGURA//2,y)))
+
 def sacar(b):
     '''
     Coloca a bola no centro e a lança para um lado aleatório com um ângulo aleatório
@@ -85,37 +93,102 @@ def mover_jogador(jogador,keys,cima,baixo,dt):
     jogador.rect.top=max(jogador.rect.top,LIMITE_CIMA)
     jogador.rect.bottom=min(jogador.rect.bottom,LIMITE_BAIXO)
 
-def rebater(b,jogador):
+def ponto_mais_proximo(rect,ponto):
     '''
-    Rebate a bola na raquete.
-    O ângulo de saída depende de onde a bola bateu: no centro ela volta reta,
-    nas pontas ela sai inclinada. A cada rebatida a bola acelera um pouco.
+    Retorna o ponto do retângulo mais próximo do ponto dado
     '''
 
-    alcance=(jogador.rect.height+b.rect.height)/2
+    return pygame.math.Vector2(max(rect.left,min(rect.right,ponto.x)),
+                               max(rect.top,min(rect.bottom,ponto.y)))
+
+def toca(b,rect):
+    '''
+    Colisão entre a bola (um círculo) e um retângulo.
+    Usar um círculo em vez do quadrado da sprite deixa as batidas nas quinas
+    corretas: a bola só rebate quando a parte redonda encosta na raquete.
+    '''
+
+    return b.pos.distance_squared_to(ponto_mais_proximo(rect,b.pos))<b.raio**2
+
+def rebater(b,jogador,lado):
+    '''
+    Rebate a bola na frente da raquete.
+    O ângulo de saída depende só de onde a bola bateu: no centro ela volta reta,
+    e quanto mais perto da ponta, mais inclinada ela sai (até ANGULO_MAXIMO).
+    A cada rebatida a bola acelera um pouco.
+    '''
+
+    alcance=jogador.rect.height/2+b.raio
     deslocamento=(b.pos.y-jogador.rect.centery)/alcance
     deslocamento=max(-1,min(1,deslocamento))
 
     angulo=math.radians(deslocamento*ANGULO_MAXIMO)
     velocidade=min(b.vel.length()*ACELERACAO,VEL_MAXIMA)
+    b.vel.update(lado*velocidade*math.cos(angulo),velocidade*math.sin(angulo))
 
-    direcao=1 if jogador.rect.centerx<CENTRO[0] else -1
-    b.vel.update(direcao*velocidade*math.cos(angulo),velocidade*math.sin(angulo))
+def colidir_raquete(b,jogador):
+    '''
+    Trata a colisão da bola com uma raquete e retorna True se ela rebateu.
 
-    # Tira a bola de dentro da raquete para ela não "grudar"
-    if direcao==1:
-        b.rect.left=jogador.rect.right
+    - Bola na frente da raquete (inclusive nas quinas): rebate de volta para o
+      campo, com o ângulo dependendo do ponto de contato.
+    - Bola em cima ou embaixo da raquete (passou da frente): é desviada para
+      cima ou para baixo e segue em direção ao gol.
+
+    Em todos os casos a bola é colocada encostada na raquete, do lado de fora,
+    para nunca ficar presa dentro dela.
+    '''
+
+    if not toca(b,jogador.rect):
+        return False
+
+    # lado=1 para a raquete da esquerda (rebate para a direita), -1 para a da direita
+    lado=1 if jogador.rect.centerx<CENTRO[0] else -1
+    frente=jogador.rect.right if lado==1 else jogador.rect.left
+
+    if (b.pos.x-frente)*lado>=0:
+        # Bateu na frente (ou na quina da frente)
+        if b.vel.x*lado>0:
+            return False  # já está se afastando da raquete
+
+        b.pos.x=frente+lado*b.raio
+        rebater(b,jogador,lado)
+
     else:
-        b.rect.right=jogador.rect.left
-    b.sync_pos()
+        # Bateu em cima ou embaixo da raquete. A bola é empurrada para fora
+        # com velocidade vertical maior que a da raquete, para não ser "arrastada".
+        if b.pos.y<jogador.rect.centery:
+            b.pos.y=jogador.rect.top-b.raio
+            b.vel.y=-max(abs(b.vel.y),VEL_JOGADOR*1.2)
+        else:
+            b.pos.y=jogador.rect.bottom+b.raio
+            b.vel.y=max(abs(b.vel.y),VEL_JOGADOR*1.2)
+
+    b.sync_rect()
+    return True
+
+def colidir_paredes(b):
+    '''
+    Rebate a bola nas paredes de cima e de baixo.
+    A direção é definida (e não apenas invertida) para a bola nunca ficar presa na parede.
+    '''
+
+    if b.pos.y-b.raio<LIMITE_CIMA:
+        b.pos.y=LIMITE_CIMA+b.raio
+        b.vel.y=abs(b.vel.y)
+        tocar('CP')
+
+    elif b.pos.y+b.raio>LIMITE_BAIXO:
+        b.pos.y=LIMITE_BAIXO-b.raio
+        b.vel.y=-abs(b.vel.y)
+        tocar('CP')
 
 def mover_bola(b,jogadores,dt):
     '''
     Move a bola e trata as colisões com as paredes e as raquetes.
 
     O movimento é dividido em pequenos sub-passos para a bola nunca atravessar
-    um objeto, e cada eixo é resolvido separadamente: no eixo Y a bola só pode
-    bater nas paredes, e no eixo X só nas raquetes.
+    um objeto.
     '''
 
     distancia=b.vel.length()*dt
@@ -123,43 +196,14 @@ def mover_bola(b,jogadores,dt):
 
     for _ in range(passos):
         # Recalculado a cada sub-passo, pois a velocidade muda nas colisões
-        passo=b.vel*dt/passos
-
-        # Eixo Y: paredes de cima e de baixo
-        b.pos.y+=passo.y
-        b.sync_rect()
-
-        if b.rect.top<LIMITE_CIMA and b.vel.y<0:
-            b.rect.top=LIMITE_CIMA
-            b.vel.y*=-1
-            b.sync_pos()
-            tocar('CP')
-
-        elif b.rect.bottom>LIMITE_BAIXO and b.vel.y>0:
-            b.rect.bottom=LIMITE_BAIXO
-            b.vel.y*=-1
-            b.sync_pos()
-            tocar('CP')
-
-        # Eixo X: raquetes
-        b.pos.x+=passo.x
-        b.sync_rect()
+        b.pos+=b.vel*dt/passos
 
         for jogador in jogadores:
-            if not b.rect.colliderect(jogador.rect):
-                continue
-
-            # Só rebate se a bola estiver indo em direção à raquete e ainda
-            # estiver na frente dela. Isso evita a bola ficar presa batendo
-            # várias vezes dentro da raquete.
-            if jogador.rect.centerx<CENTRO[0]:
-                indo_para_raquete=b.vel.x<0 and b.rect.centerx>jogador.rect.centerx
-            else:
-                indo_para_raquete=b.vel.x>0 and b.rect.centerx<jogador.rect.centerx
-
-            if indo_para_raquete:
-                rebater(b,jogador)
+            if colidir_raquete(b,jogador):
                 tocar('CJ')
+
+        colidir_paredes(b)
+        b.sync_rect()
 
 def verificar_ponto(b,pontos):
     '''
