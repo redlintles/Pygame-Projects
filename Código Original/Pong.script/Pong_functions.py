@@ -79,19 +79,49 @@ def sacar(b):
     direcao=random.choice([1,-1])
     b.vel.update(direcao*VEL_INICIAL*math.cos(angulo),VEL_INICIAL*math.sin(angulo))
 
-def mover_jogador(jogador,keys,cima,baixo,dt):
+def mover_jogador(jogador,b,keys,cima,baixo,dt):
     '''
-    Move uma raquete de acordo com as teclas pressionadas, sem deixá-la entrar nas paredes
+    Move uma raquete de acordo com as teclas pressionadas, sem deixá-la entrar nas paredes.
+
+    A raquete anda em passos pequenos e empurra a bola a cada passo, então
+    nunca passa por dentro dela.
     '''
 
+    direcao=0
     if keys[cima]:
-        jogador.rect.y-=round(VEL_JOGADOR*dt)
-
+        direcao=-1
     elif keys[baixo]:
-        jogador.rect.y+=round(VEL_JOGADOR*dt)
+        direcao=1
 
-    jogador.rect.top=max(jogador.rect.top,LIMITE_CIMA)
-    jogador.rect.bottom=min(jogador.rect.bottom,LIMITE_BAIXO)
+    alvo=jogador.rect.centery+direcao*VEL_JOGADOR*dt
+    alvo=max(LIMITE_CIMA+jogador.rect.height/2,min(LIMITE_BAIXO-jogador.rect.height/2,alvo))
+    deslocamento=alvo-jogador.rect.centery
+    jogador.vel_y=deslocamento/dt if dt>0 else 0
+
+    passos=max(1,math.ceil(abs(deslocamento)/PASSO_MAXIMO))
+    inicio=jogador.rect.centery
+
+    for i in range(1,passos+1):
+        jogador.rect.centery=round(inicio+deslocamento*i/passos)
+
+        if colidir_raquete(b,jogador):
+            tocar('CJ')
+
+        # Bola espremida entre a raquete e a parede: a parede segura a bola
+        # e a raquete para encostada nela.
+        if b.pos.y-b.raio<LIMITE_CIMA:
+            b.pos.y=LIMITE_CIMA+b.raio
+            jogador.rect.top=math.ceil(b.pos.y+b.raio)
+            jogador.vel_y=0
+            b.sync_rect()
+            break
+
+        if b.pos.y+b.raio>LIMITE_BAIXO:
+            b.pos.y=LIMITE_BAIXO-b.raio
+            jogador.rect.bottom=math.floor(b.pos.y-b.raio)
+            jogador.vel_y=0
+            b.sync_rect()
+            break
 
 def ponto_mais_proximo(rect,ponto):
     '''
@@ -128,15 +158,20 @@ def rebater(b,jogador,lado):
 
 def colidir_raquete(b,jogador):
     '''
-    Trata a colisão da bola com uma raquete e retorna True se ela rebateu.
+    Trata a colisão da bola com uma raquete e retorna True se a bola rebateu.
 
-    - Bola na frente da raquete (inclusive nas quinas): rebate de volta para o
-      campo, com o ângulo dependendo do ponto de contato.
-    - Bola em cima ou embaixo da raquete (passou da frente): é desviada para
-      cima ou para baixo e segue em direção ao gol.
+    A colisão usa exatamente o que aparece na tela: o retângulo da sprite da
+    raquete e o círculo da bola. A bola é sempre colocada encostada na raquete,
+    do lado de fora, então ela nunca aparece dentro da sprite.
 
-    Em todos os casos a bola é colocada encostada na raquete, do lado de fora,
-    para nunca ficar presa dentro dela.
+    - Na frente (ou na quina da frente): rebate de volta para o campo, com o
+      ângulo dependendo do ponto de contato.
+    - Em cima ou embaixo da raquete: a bola é desviada para cima ou para baixo
+      e segue em direção ao gol. Se a raquete estiver vindo na direção dela,
+      a bola sai mais rápida que a raquete, para não ser "carregada".
+
+    A bola só rebate numa face se estiver se aproximando dela (levando em
+    conta o movimento da raquete). Isso evita rebotes duplos.
     '''
 
     if not toca(b,jogador.rect):
@@ -146,25 +181,36 @@ def colidir_raquete(b,jogador):
     lado=1 if jogador.rect.centerx<CENTRO[0] else -1
     frente=jogador.rect.right if lado==1 else jogador.rect.left
 
+    # Velocidade vertical da bola vista por quem está na raquete
+    rel_y=b.vel.y-jogador.vel_y
+
     if (b.pos.x-frente)*lado>=0:
         # Bateu na frente (ou na quina da frente)
+        b.pos.x=frente+lado*b.raio
+        b.sync_rect()
+
         if b.vel.x*lado>0:
             return False  # já está se afastando da raquete
-
-        b.pos.x=frente+lado*b.raio
         rebater(b,jogador,lado)
 
-    else:
-        # Bateu em cima ou embaixo da raquete. A bola é empurrada para fora
-        # com velocidade vertical maior que a da raquete, para não ser "arrastada".
-        if b.pos.y<jogador.rect.centery:
-            b.pos.y=jogador.rect.top-b.raio
-            b.vel.y=-max(abs(b.vel.y),VEL_JOGADOR*1.2)
-        else:
-            b.pos.y=jogador.rect.bottom+b.raio
-            b.vel.y=max(abs(b.vel.y),VEL_JOGADOR*1.2)
+    elif b.pos.y<jogador.rect.centery:
+        # Bateu em cima da raquete: a bola vai para cima
+        b.pos.y=jogador.rect.top-b.raio
+        b.sync_rect()
 
-    b.sync_rect()
+        if rel_y<=0:
+            return False  # já está se afastando
+        b.vel.y=-max(abs(b.vel.y),-jogador.vel_y*1.1)
+
+    else:
+        # Bateu embaixo da raquete: a bola vai para baixo
+        b.pos.y=jogador.rect.bottom+b.raio
+        b.sync_rect()
+
+        if rel_y>=0:
+            return False  # já está se afastando
+        b.vel.y=max(abs(b.vel.y),jogador.vel_y*1.1)
+
     return True
 
 def colidir_paredes(b):

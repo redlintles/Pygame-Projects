@@ -37,8 +37,8 @@ while True:
                 pause(tela,fonte,{'%i'%pontos[0]:(200,240),'%i'%pontos[1]:(400,240)},mute,[(200,430),(360,430),(0,0,0),fonte1,True],gp1)
                 clock.tick()  # descarta o tempo que o jogo ficou pausado
 
-    mover_jogador(p1,keys,K_w,K_s,dt)
-    mover_jogador(p2,keys,K_UP,K_DOWN,dt)
+    mover_jogador(p1,b,keys,K_w,K_s,dt)
+    mover_jogador(p2,b,keys,K_UP,K_DOWN,dt)
 
     if any((x==10 for x in pontos)):
         for i in gp1:

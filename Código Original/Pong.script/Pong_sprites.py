@@ -58,6 +58,7 @@ class Player(pygame.sprite.Sprite):
         self.image=pygame.transform.scale(ss.subsurface((32+14,4),(4,24)),(16,32*3))
         self.rect=self.image.get_rect()
         self.rect.center=pos
+        self.vel_y=0  # velocidade vertical atual (pixels por segundo)
         self.mask=pygame.mask.from_surface(self.image)
 
 class Wall(pygame.sprite.Sprite):

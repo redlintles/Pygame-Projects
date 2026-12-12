@@ -29,6 +29,7 @@ TOTAL_BLOCOS=LINHAS*COLUNAS
 
 VEL_INICIAL=280         # velocidade da bola no começo da partida
 AUMENTO_BASE=20         # quanto a bola acelera a cada fileira (9 blocos) destruída, multiplicado pela dificuldade
+VEL_RAQUETE=1200        # velocidade máxima da raquete indo atrás do mouse
 ANGULO_MAXIMO=60        # ângulo máximo (graus, a partir da vertical) ao rebater na ponta da raquete
 ANGULO_SAQUE=30         # ângulo máximo (graus) do lançamento inicial
 PASSO_MAXIMO=4          # a bola nunca anda mais que isso por sub-passo (evita atravessar blocos)
@@ -109,23 +110,35 @@ def toca(ball,rect):
 
 def colidir_raquete(ball,player):
     '''
-    Trata a colisão da bola com a raquete e retorna True se houve colisão.
+    Trata a colisão da bola com a raquete e retorna True se a bola rebateu.
 
-    - Bola acima da raquete (em cima ou na quina): sobe de volta. O ângulo
-      depende só de onde a bola bateu: no centro ela sobe reta, e quanto mais
-      perto da ponta, mais inclinada ela sai (até ANGULO_MAXIMO).
-    - Bola na lateral da raquete: é rebatida para o lado e continua caindo.
+    A colisão usa exatamente o que aparece na tela: o retângulo da sprite da
+    raquete e o círculo da bola. A bola é sempre colocada encostada na raquete,
+    do lado de fora, então ela nunca aparece dentro da sprite.
 
-    Em todos os casos a bola é colocada encostada na raquete, do lado de fora,
-    para nunca ficar presa dentro dela.
+    - Em cima (ou na quina de cima): a bola sobe. O ângulo depende só do ponto
+      de contato: no centro ela sobe reta, e quanto mais perto da ponta, mais
+      inclinada (até ANGULO_MAXIMO).
+    - Na lateral: a bola é rebatida para fora e continua caindo. Se a raquete
+      estiver vindo na direção dela, a bola sai mais rápida que a raquete,
+      para não ser "carregada".
+
+    A bola só rebate numa face se estiver se aproximando dela (levando em
+    conta o movimento da raquete). Isso evita rebotes duplos.
     '''
 
     if not toca(ball,player.rect):
         return False
 
+    # Velocidade da bola vista por quem está na raquete
+    rel_x=ball.vel.x-player.vel_x
+
     if ball.pos.y<=player.rect.top:
         # Bateu em cima (ou na quina de cima)
-        if ball.vel.y<0:
+        ball.pos.y=player.rect.top-ball.raio
+        ball.sync_rect()
+
+        if ball.vel.y<=0:
             return False  # já está subindo
 
         alcance=player.rect.width/2+ball.raio
@@ -135,19 +148,26 @@ def colidir_raquete(ball,player):
         angulo=math.radians(deslocamento*ANGULO_MAXIMO)
         velocidade=ball.vel.length()
         ball.vel.update(velocidade*math.sin(angulo),-velocidade*math.cos(angulo))
-        ball.pos.y=player.rect.top-ball.raio
+        return True
 
-    elif ball.pos.x<player.rect.centerx:
-        # Bateu na lateral esquerda
+    if ball.pos.x<player.rect.centerx:
+        # Lateral esquerda: a bola vai para a esquerda
         ball.pos.x=player.rect.left-ball.raio
-        ball.vel.x=-abs(ball.vel.x)
+        ball.sync_rect()
+
+        if rel_x<=0:
+            return False  # já está se afastando
+        ball.vel.x=-max(abs(ball.vel.x),-player.vel_x*1.1)
 
     else:
-        # Bateu na lateral direita
+        # Lateral direita: a bola vai para a direita
         ball.pos.x=player.rect.right+ball.raio
-        ball.vel.x=abs(ball.vel.x)
+        ball.sync_rect()
 
-    ball.sync_rect()
+        if rel_x>=0:
+            return False  # já está se afastando
+        ball.vel.x=max(abs(ball.vel.x),player.vel_x*1.1)
+
     return True
 
 def colidir_blocos(ball,gp_rect,eixo):
@@ -281,14 +301,45 @@ def define(x):
     return gp_rect,ball,player,gp_ball,gp_player,pontos
 
 
-def move_player(player):
+def move_player(player,ball,dt):
     '''
-    A raquete segue o mouse, mas sem sair da tela
+    A raquete vai atrás do mouse com velocidade limitada (VEL_RAQUETE), sem sair da tela.
+
+    Com a velocidade limitada a raquete não "teleporta": ela anda em passos
+    pequenos e empurra a bola a cada passo, então nunca passa por dentro dela.
     '''
 
     metade=player.rect.width//2
-    pm=pygame.mouse.get_pos()[0]
-    player.rect.centerx=max(metade,min(LARGURA-metade,pm))
+    alvo=max(metade,min(LARGURA-metade,pygame.mouse.get_pos()[0]))
+
+    limite=VEL_RAQUETE*dt
+    deslocamento=max(-limite,min(limite,alvo-player.rect.centerx))
+    player.vel_x=deslocamento/dt if dt>0 else 0
+
+    passos=max(1,math.ceil(abs(deslocamento)/PASSO_MAXIMO))
+    inicio=player.rect.centerx
+
+    for i in range(1,passos+1):
+        player.rect.centerx=round(inicio+deslocamento*i/passos)
+
+        if colidir_raquete(ball,player):
+            tocar('Colplayer')
+
+        # Bola espremida entre a raquete e a parede: a parede segura a bola
+        # e a raquete para encostada nela.
+        if ball.pos.x-ball.raio<0:
+            ball.pos.x=ball.raio
+            player.rect.left=math.ceil(ball.pos.x+ball.raio)
+            player.vel_x=0
+            ball.sync_rect()
+            break
+
+        if ball.pos.x+ball.raio>LARGURA:
+            ball.pos.x=LARGURA-ball.raio
+            player.rect.right=math.floor(ball.pos.x-ball.raio)
+            player.vel_x=0
+            ball.sync_rect()
+            break
 
 def delete(*gps):
     for gp in gps:
