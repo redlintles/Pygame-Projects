@@ -7,11 +7,12 @@ import os
 
 pygame.init()
 
+# os.path.join monta o caminho com a barra certa em qualquer sistema (Windows, Linux, macOS)
 try:
-    ss=pygame.image.load(os.getcwd()+'\Imagens\Breakout.png')
+    ss=pygame.image.load(os.path.join(os.getcwd(),'Imagens','Breakout.png'))
 
-except:
-    ss=pygame.image.load(os.getcwd()+'\Breakout.script\Imagens\Breakout.png')
+except (FileNotFoundError,pygame.error):
+    ss=pygame.image.load(os.path.join(os.getcwd(),'Breakout.script','Imagens','Breakout.png'))
 
 
 
@@ -42,9 +43,28 @@ class Ball(pygame.sprite.Sprite):
     def __init__(self,pos : tuple):
         pygame.sprite.Sprite.__init__(self)
         self.image=ss.subsurface((32*9,0),(32,32))
-        self.radius=17
         self.rect=self.image.get_rect()
         self.rect.center=pos
+
+        # Posição e velocidade em ponto flutuante (pixels por segundo).
+        # O rect só guarda inteiros, então a posição real fica aqui
+        # e o rect é sincronizado a partir dela.
+        self.pos=pygame.math.Vector2(pos)
+        self.vel=pygame.math.Vector2(0,0)
+
+    def sync_rect(self):
+        '''
+        Copia a posição em ponto flutuante para o rect da sprite
+        '''
+
+        self.rect.center=(round(self.pos.x),round(self.pos.y))
+
+    def sync_pos(self):
+        '''
+        Copia a posição do rect para a posição em ponto flutuante (usado após corrigir uma colisão)
+        '''
+
+        self.pos.update(self.rect.center)
 
 if __name__=='__main__':
     tela=pygame.display.set_mode((640,480))

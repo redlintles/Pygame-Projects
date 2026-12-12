@@ -14,10 +14,17 @@ pygame.display.set_caption('Breakout')
 fonte=pygame.font.SysFont('arial',27,True,True)
 
 maxpt=checkMax()
-  
-gp_rect,ball,player,gp_ball,gp_player,va,nexty,pontos=define(0)
+
+clock=pygame.time.Clock()
+
+gp_rect,ball,player,gp_ball,gp_player,pontos=define(0)
 
 while True:
+    # Limita o jogo a FPS quadros por segundo e mede quanto tempo passou desde
+    # o último quadro (em segundos). O limite de 0.05s evita que a bola dê um
+    # salto enorme depois de uma pausa ou de a janela ser arrastada.
+    dt=min(clock.tick(FPS)/1000,0.05)
+
     tela.fill((0,0,0))
 
     for event in pygame.event.get():
@@ -32,11 +39,11 @@ while True:
 
             if event.key==K_p:
                 pause(tela,fonte,{'Pontos:%i'%pontos:(0,450),'Maxpt:%i'%maxpt:(520,450)},mute,[(260,450),(250,260),(0,0,0)],gp_rect,gp_ball,gp_player)
+                clock.tick()  # descarta o tempo que o jogo ficou pausado
 
     maxpt=updateMax(pontos,maxpt)
     
-    if ball.rect.bottom>player.rect.top+10:
-        print(va)
+    if bola_perdida(ball):
         delete(gp_rect,gp_ball,gp_player)
 
         while True:
@@ -46,15 +53,17 @@ while True:
                     exit()
             tela.blit(fonte.render('Você Perdeu!,Aperte Espaço para jogar de novo',False,(255,255,255)),(4,240)) 
             pygame.display.flip() 
+            clock.tick(FPS)
 
             if pygame.key.get_pressed()[K_SPACE]:
-                gp_rect,ball,player,gp_ball,gp_player,va,nexty,pontos=define(0)
+                gp_rect,ball,player,gp_ball,gp_player,pontos=define(0)
+                clock.tick()
                 break
     
     elif len(gp_rect)==0:
         delete(gp_rect,gp_ball,gp_player)
 
-        updateMax(pontos,maxpt)
+        maxpt=updateMax(pontos,maxpt)
 
         while True:
             for event in pygame.event.get():
@@ -64,13 +73,15 @@ while True:
         
             tela.blit(fonte.render('Você Ganhou!,Aperte Espaço para jogar de novo',False,(255,255,255)),(4,240)) 
             pygame.display.flip() 
+            clock.tick(FPS)
+
             if pygame.key.get_pressed()[K_SPACE]:
-                gp_rect,ball,player,gp_ball,gp_player,va,nexty=define(1)
+                gp_rect,ball,player,gp_ball,gp_player=define(1)
+                clock.tick()
                 break
         
     move_player(player)
-    move_ball(ball,va)
-    nexty,pontos,va=colisão(nexty,pontos,va,ball,gp_rect,gp_player)
+    pontos=mover_bola(ball,player,gp_rect,pontos,dt)
 
     groupCall(('draw',tela),gp_rect,gp_player,gp_ball)
     groupCall('update',gp_rect,gp_player,gp_ball)
